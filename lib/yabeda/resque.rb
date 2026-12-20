@@ -22,8 +22,7 @@ module Yabeda
         defined?(::Resque::Scheduler)
       end
 
-      # Raises UnsupportedSchedulerError unless resque-scheduler is absent or can count
-      # delayed jobs fast enough. install! only warns; call this to fail boot instead.
+      # install! only warns about an unsupported resque-scheduler; call this to fail boot instead.
       def ensure_supported_scheduler!
         return unless monitor_delayed?
 
