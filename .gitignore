@@ -10,3 +10,7 @@
 
 # rspec failure tracking
 .rspec_status
+
+# local-only files
+Gemfile.lock
+CLAUDE.md

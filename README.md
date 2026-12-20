@@ -14,6 +14,12 @@ If bundler is not being used to manage dependencies, install the gem by executin
 
     $ gem install yabeda-resque
 
+## Requirements
+
+* Ruby >= 3.0
+* resque 3.x
+* Optional, for the `jobs_delayed` metric: resque-scheduler >= 5.0.1
+
 ## Usage
 
 Add the following code to your existing Yabeda setup:
@@ -27,7 +33,7 @@ Yabeda::Resque.install!
 Configuration can be passed to the `Yabeda::Resque.install!` method, e.g.: `Yabeda::Resque.install!(option_name: :value)` The following options are available:
 
 * `jobs_processing_oldest_age_unit`:
-    The unit of the `jobs_processing_oldest_age` metric. This can be set to `:seconds`, `:minutes`, `:hours` or `:days`. The default value is nil, which means the metric is turned off and will not collected.
+    The unit of the `jobs_processing_oldest_age` metric. This can be set to `:seconds`, `:minutes`, `:hours` or `:days`. The default value is nil, which means the metric is turned off and will not be collected.
 
 ## Provided metrics
 
@@ -41,11 +47,13 @@ Configuration can be passed to the `Yabeda::Resque.install!` method, e.g.: `Yabe
 | `queue_sizes`     | gauge | queue (name) | Number of jobs in a specific queue                   |
 | `jobs_processing_oldest_age`     | gauge | none     | Age of the oldest processing job (unit configurable) |
 
-Yabeda::Resque detects if [resque-scheduler](https://github.com/resque/resque-scheduler) is being used and adds the following metrics:
+If [resque-scheduler](https://github.com/resque/resque-scheduler) is loaded, Yabeda::Resque also reports:
 
 | Metric name    | Type  | Tags         | Description            |
 |----------------|-------|--------------|------------------------|
 | `jobs_delayed` | gauge | none         | Number of delayed jobs |
+
+This needs resque-scheduler 5.0.1 or newer, loaded with `require "resque-scheduler"` (`require "resque/scheduler"` alone is not enough). Otherwise the metric is skipped and a warning is printed when Yabeda is configured. To fail at boot instead, call `Yabeda::Resque.ensure_supported_scheduler!`, which raises `Yabeda::Resque::UnsupportedSchedulerError`.
 
 Please note that due to the design of the resque-scheduler the delayed jobs are not
 included in the `queue_sizes` metric. Gathering this information can be quite expensive when there are a lot of delayed jobs.

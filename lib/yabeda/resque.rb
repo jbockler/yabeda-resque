@@ -7,6 +7,12 @@ require "resque"
 
 module Yabeda
   module Resque
+    class UnsupportedSchedulerError < StandardError; end
+
+    # Older versions count delayed jobs with one sequential LLEN per timestamp,
+    # which is too slow to run on every collect when there are many timestamps.
+    MINIMUM_SCHEDULER_VERSION = "5.0.1"
+
     class << self
       DEFAULT_CONFIG = {
         jobs_processing_oldest_age_unit: nil
@@ -16,19 +22,37 @@ module Yabeda
         defined?(::Resque::Scheduler)
       end
 
-      # Pipelined alternative to Resque.count_all_scheduled_jobs from resque-scheduler.
-      # The original implementation issues a sequential LLEN call per timestamp, resulting in N round-trips to Redis.
-      # This version pipelines LLEN calls in batches to avoid blocking the Redis thread for too long,
-      # which is significantly faster when there are many delayed timestamps.
-      def count_all_scheduled_jobs_pipelined
-        timestamps = ::Resque.redis.zrange(:delayed_queue_schedule, 0, -1)
-        return 0 if timestamps.empty?
+      # install! only warns about an unsupported resque-scheduler; call this to fail boot instead.
+      def ensure_supported_scheduler!
+        return unless monitor_delayed?
 
-        timestamps.each_slice(10_000).sum do |batch|
-          ::Resque.redis.pipelined do |pipeline|
-            batch.each { |ts| pipeline.llen("delayed:#{ts}") }
-          end.sum
+        unless defined?(::Resque::Scheduler::VERSION)
+          raise UnsupportedSchedulerError,
+            "the resque-scheduler version is unknown; load it with `require \"resque-scheduler\"`"
         end
+
+        version = ::Resque::Scheduler::VERSION.to_s
+        unless Gem::Version.correct?(version) && Gem::Version.new(version) >= Gem::Version.new(MINIMUM_SCHEDULER_VERSION)
+          raise UnsupportedSchedulerError,
+            "resque-scheduler >= #{MINIMUM_SCHEDULER_VERSION} is required, found #{version}"
+        end
+
+        unless ::Resque.respond_to?(:count_all_scheduled_jobs)
+          raise UnsupportedSchedulerError,
+            "Resque.count_all_scheduled_jobs is unavailable; load resque-scheduler with " \
+            "`require \"resque-scheduler\"`, as `require \"resque/scheduler\"` alone does not add it"
+        end
+      end
+
+      # @api private: public only because the Yabeda.configure block in install! calls it.
+      def report_delayed_jobs?
+        return false unless monitor_delayed?
+
+        ensure_supported_scheduler!
+        true
+      rescue UnsupportedSchedulerError => e
+        warn "yabeda-resque: not reporting resque_jobs_delayed: #{e.message}"
+        false
       end
 
       def jobs_processing_oldest_age(config)
@@ -56,6 +80,10 @@ module Yabeda
         config = DEFAULT_CONFIG.merge(config)
 
         Yabeda.configure do
+          # Decided here rather than at the top of install!, because this block may be
+          # deferred until Yabeda.configure!, by which time resque-scheduler may have been loaded.
+          report_delayed_jobs = ::Yabeda::Resque.report_delayed_jobs?
+
           group :resque do
             default_options = {aggregation: :most_recent}
             gauge :jobs_pending, **default_options, comment: "Number of pending jobs"
@@ -71,8 +99,7 @@ module Yabeda
             gauge :workers_total, **default_options, comment: "Number of workers"
             gauge :workers_working, **default_options, comment: "Number of workers busy"
 
-            # Plugin for delayed jobs
-            if ::Yabeda::Resque.monitor_delayed?
+            if report_delayed_jobs
               gauge :jobs_delayed, **default_options, comment: "Number of delayed jobs"
             end
           end
@@ -88,8 +115,8 @@ module Yabeda
               resque.jobs_processing_oldest_age.set({}, value)
             end
 
-            if ::Yabeda::Resque.monitor_delayed?
-              resque.jobs_delayed.set({}, ::Yabeda::Resque.count_all_scheduled_jobs_pipelined)
+            if report_delayed_jobs
+              resque.jobs_delayed.set({}, ::Resque.count_all_scheduled_jobs)
             end
 
             ::Resque.queue_sizes.each do |queue, size|

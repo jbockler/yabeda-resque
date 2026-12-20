@@ -1,5 +1,8 @@
 ## [Unreleased]
-- Support resque 3.x (requirement widened to `>= 2, < 4`); no API or metric changes
+- **Breaking:** require resque 3.x; resque 2.x is no longer supported
+- **Breaking:** `jobs_delayed` now requires resque-scheduler >= 5.0.1, loaded via `require "resque-scheduler"`. Otherwise the metric is no longer exported, so alerts on `resque_jobs_delayed` stop firing, and a warning is printed when Yabeda is configured
+- **Breaking:** remove `Yabeda::Resque.count_all_scheduled_jobs_pipelined`; it moved upstream into resque-scheduler 5.0.1 as `Resque.count_all_scheduled_jobs`
+- Add `Yabeda::Resque.ensure_supported_scheduler!` to fail at boot instead of only warning
 
 ## [1.3.0] - 2026-05-11
 - Improve Performance of delayed job counting (#1, by @top-sigrid)
