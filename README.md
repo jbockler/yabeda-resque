@@ -14,6 +14,12 @@ If bundler is not being used to manage dependencies, install the gem by executin
 
     $ gem install yabeda-resque
 
+## Requirements
+
+* Ruby >= 3.0
+* resque 2.x or 3.x
+* resque-scheduler >= 5.0.1 for the `jobs_delayed` metric (optional)
+
 ## Usage
 
 Add the following code to your existing Yabeda setup:
@@ -41,7 +47,7 @@ Configuration can be passed to the `Yabeda::Resque.install!` method, e.g.: `Yabe
 | `queue_sizes`     | gauge | queue (name) | Number of jobs in a specific queue                   |
 | `jobs_processing_oldest_age`     | gauge | none     | Age of the oldest processing job (unit configurable) |
 
-Yabeda::Resque detects if [resque-scheduler](https://github.com/resque/resque-scheduler) is being used and adds the following metrics:
+Yabeda::Resque detects if [resque-scheduler](https://github.com/resque/resque-scheduler) is being used and adds the following metrics. They require resque-scheduler 5.0.1 or newer, loaded with `require "resque-scheduler"`. With an older or partly loaded resque-scheduler they are skipped, and a warning is printed when Yabeda is configured. To fail at boot instead, call `Yabeda::Resque.ensure_supported_scheduler!`, which raises `Yabeda::Resque::UnsupportedSchedulerError`:
 
 | Metric name    | Type  | Tags         | Description            |
 |----------------|-------|--------------|------------------------|

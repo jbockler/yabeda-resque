@@ -3,8 +3,15 @@ module Yabeda
   module Resque
     VERSION: String
 
+    MINIMUM_SCHEDULER_VERSION: String
+
+    class UnsupportedSchedulerError < StandardError
+    end
+
     def self.install!: () -> void
 
     def self.monitor_delayed?: () -> bool
+
+    def self.ensure_supported_scheduler!: () -> void
   end
 end
