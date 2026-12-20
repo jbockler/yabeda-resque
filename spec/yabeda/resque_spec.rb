@@ -218,6 +218,23 @@ RSpec.describe Yabeda::Resque do
       expect { Yabeda::Resque.ensure_supported_scheduler! }.not_to raise_error
     end
 
+    it "accepts newer versions, compared as versions rather than strings" do
+      stub_const("Resque::Scheduler::VERSION", "10.0.0")
+      expect { Yabeda::Resque.ensure_supported_scheduler! }.not_to raise_error
+    end
+
+    it "raises instead of ArgumentError for a malformed version" do
+      stub_const("Resque::Scheduler::VERSION", "unknown")
+      expect { Yabeda::Resque.ensure_supported_scheduler! }.to \
+        raise_error(Yabeda::Resque::UnsupportedSchedulerError, /found unknown/)
+    end
+
+    it "raises instead of NameError when Resque::Scheduler has no VERSION" do
+      hide_const("Resque::Scheduler::VERSION")
+      expect { Yabeda::Resque.ensure_supported_scheduler! }.to \
+        raise_error(Yabeda::Resque::UnsupportedSchedulerError, /version is unknown/)
+    end
+
     it "raises naming the missing method when Resque was not extended by resque-scheduler" do
       allow(Resque).to receive(:respond_to?).and_call_original
       allow(Resque).to receive(:respond_to?).with(:count_all_scheduled_jobs).and_return(false)
@@ -259,26 +276,49 @@ RSpec.describe Yabeda::Resque do
       it "checks when Yabeda is configured, not when install! is called" do
         expect { Yabeda::Resque.install! }.not_to output.to_stderr
         expect { Yabeda.configure! }.to \
-          output(/not reporting resque_jobs_delayed\. .*found 5\.0\.0/).to_stderr
+          output(/not reporting resque_jobs_delayed: .*found 5\.0\.0/).to_stderr
       end
 
       it "skips jobs_delayed and still reports the other metrics" do
         Yabeda::Resque.install!
-        expect { Yabeda.configure! }.to output.to_stderr
+        expect { Yabeda.configure! }.to output(/not reporting resque_jobs_delayed/).to_stderr
         Resque.enqueue(DefaultJob)
 
         expect(Yabeda.resque).not_to respond_to(:jobs_delayed)
         expect { Yabeda.collect! }.to \
           update_yabeda_gauge(Yabeda.resque.jobs_pending).with(1)
       end
+
+      it "warns only once, at configure time, not on every collect" do
+        Yabeda::Resque.install!
+        expect { Yabeda.configure! }.to output.to_stderr
+
+        expect { Yabeda.collect! }.not_to output.to_stderr
+      end
+    end
+
+    it "skips jobs_delayed and never counts when Resque lacks count_all_scheduled_jobs" do
+      allow(Resque).to receive(:respond_to?).and_call_original
+      allow(Resque).to receive(:respond_to?).with(:count_all_scheduled_jobs).and_return(false)
+      expect(Resque).not_to receive(:count_all_scheduled_jobs)
+      Yabeda::Resque.install!
+
+      expect { Yabeda.configure! }.to \
+        output(/count_all_scheduled_jobs is unavailable/).to_stderr
+      expect(Yabeda.resque).not_to respond_to(:jobs_delayed)
+      expect { Yabeda.collect! }.to \
+        update_yabeda_gauge(Yabeda.resque.jobs_pending).with(0)
     end
 
     it "skips the scheduler check when resque-scheduler is not loaded" do
       hide_const("Resque::Scheduler")
+      expect(Resque).not_to receive(:count_all_scheduled_jobs)
       Yabeda::Resque.install!
 
       expect { Yabeda.configure! }.not_to output.to_stderr
       expect(Yabeda.resque).not_to respond_to(:jobs_delayed)
+      expect { Yabeda.collect! }.to \
+        update_yabeda_gauge(Yabeda.resque.jobs_pending).with(0)
     end
   end
 

@@ -26,10 +26,15 @@ module Yabeda
       def ensure_supported_scheduler!
         return unless monitor_delayed?
 
-        version = ::Resque::Scheduler::VERSION
-        if Gem::Version.new(version) < Gem::Version.new(MINIMUM_SCHEDULER_VERSION)
+        unless defined?(::Resque::Scheduler::VERSION)
           raise UnsupportedSchedulerError,
-            "yabeda-resque requires resque-scheduler >= #{MINIMUM_SCHEDULER_VERSION}, found #{version}"
+            "the resque-scheduler version is unknown; load it with `require \"resque-scheduler\"`"
+        end
+
+        version = ::Resque::Scheduler::VERSION.to_s
+        unless Gem::Version.correct?(version) && Gem::Version.new(version) >= Gem::Version.new(MINIMUM_SCHEDULER_VERSION)
+          raise UnsupportedSchedulerError,
+            "resque-scheduler >= #{MINIMUM_SCHEDULER_VERSION} is required, found #{version}"
         end
 
         unless ::Resque.respond_to?(:count_all_scheduled_jobs)
@@ -39,13 +44,14 @@ module Yabeda
         end
       end
 
+      # @api private: public only because the Yabeda.configure block in install! calls it.
       def report_delayed_jobs?
         return false unless monitor_delayed?
 
         ensure_supported_scheduler!
         true
       rescue UnsupportedSchedulerError => e
-        warn "yabeda-resque: not reporting resque_jobs_delayed. #{e.message}"
+        warn "yabeda-resque: not reporting resque_jobs_delayed: #{e.message}"
         false
       end
 
